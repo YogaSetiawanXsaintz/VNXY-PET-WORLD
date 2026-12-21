@@ -10,6 +10,7 @@ const APP_VERSION = 'v0.5.0'
 type HabitatTheme = 'neon' | 'aurora' | 'sunset'
 type HabitatArea = 'sanctuary' | 'crystal' | 'nebula'
 type SavedPet = PetFile & { id: string }
+type GameSave = { hunger:number; energy:number; happy:number; bondXp:number; questProgress:number; shards:number; personality:'Curious'|'Playful'|'Calm'; theme:HabitatTheme; area:HabitatArea; lastSaved:number }
 const THEMES: Record<HabitatTheme, { label: string; floor: string; glow: string; light: string }> = {
   neon: { label: 'Neon', floor: '#0c1d35', glow: '#20d9ff', light: '#367bff' },
   aurora: { label: 'Aurora', floor: '#102b32', glow: '#57f0c4', light: '#20c9a2' },
@@ -22,6 +23,7 @@ function openDB(): Promise<IDBDatabase> {
       const db = req.result
       if (!db.objectStoreNames.contains('pet')) db.createObjectStore('pet', { keyPath: 'id' })
       if (!db.objectStoreNames.contains('collection')) db.createObjectStore('collection', { keyPath: 'id' })
+      if (!db.objectStoreNames.contains('game')) db.createObjectStore('game', { keyPath: 'id' })
     }
     req.onsuccess = () => resolve(req.result)
     req.onerror = () => reject(req.error)
@@ -38,6 +40,26 @@ async function savePet(file: File) {
     tx.onerror = () => reject(tx.error)
   })
   db.close()
+}
+async function saveGame(data: GameSave) {
+  const db = await openDB()
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction('game', 'readwrite')
+    tx.objectStore('game').put({ id: 'save', ...data })
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error)
+  })
+  db.close()
+}
+async function readGame(): Promise<GameSave | null> {
+  const db = await openDB()
+  const result = await new Promise<GameSave | null>((resolve, reject) => {
+    const req = db.transaction('game', 'readonly').objectStore('game').get('save')
+    req.onsuccess = () => resolve(req.result || null)
+    req.onerror = () => reject(req.error)
+  })
+  db.close()
+  return result
 }
 async function readPet(): Promise<PetFile | null> {
   const db = await openDB()
@@ -59,7 +81,7 @@ async function readCollection(): Promise<SavedPet[]> {
   db.close()
   return rows
 }
-function PetModel({ url, action, wandering }: { url: string; action: string; wandering: boolean }) {
+function PetModel({ url, action, wandering, target }: { url: string; action: string; wandering: boolean; target: React.MutableRefObject<THREE.Vector3> }) {
   const group = useRef<THREE.Group>(null)
   const gltf = useGLTF(url)
   const { actions, names } = useAnimations(gltf.animations, group)
@@ -97,8 +119,8 @@ function PetModel({ url, action, wandering }: { url: string; action: string; wan
       group.current.position.z = Math.cos(t * 0.8) * 0.9
       group.current.rotation.y = Math.atan2(Math.cos(t) * 0.42, -Math.sin(t * 0.8) * 0.34)
     } else {
-      group.current.position.x = THREE.MathUtils.damp(group.current.position.x, 0, 3, delta)
-      group.current.position.z = THREE.MathUtils.damp(group.current.position.z, 0, 3, delta)
+      group.current.position.x = THREE.MathUtils.damp(group.current.position.x, target.current.x, 3, delta)
+      group.current.position.z = THREE.MathUtils.damp(group.current.position.z, target.current.z, 3, delta)
       group.current.rotation.y += delta * (action === 'play' ? 0.55 : 0.08)
     }
     group.current.position.y = action === 'jump' ? Math.abs(Math.sin(state.clock.elapsedTime * 5)) * 0.55 : THREE.MathUtils.damp(group.current.position.y, 0, 5, delta)
@@ -108,7 +130,7 @@ function PetModel({ url, action, wandering }: { url: string; action: string; wan
     <group position={fit.position} scale={fit.scale}><primitive object={gltf.scene} /></group>
   </group>
 }
-function DemoPet({ action, wandering }: { action: string; wandering: boolean }) {
+function DemoPet({ action, wandering, target }: { action: string; wandering: boolean; target: React.MutableRefObject<THREE.Vector3> }) {
   const ref = useRef<THREE.Group>(null)
   useFrame((state, delta) => {
     if (ref.current) {
@@ -119,8 +141,8 @@ function DemoPet({ action, wandering }: { action: string; wandering: boolean }) 
         ref.current.position.z = Math.cos(t * 0.8) * 0.9
         ref.current.rotation.y = Math.atan2(Math.cos(t) * 0.42, -Math.sin(t * 0.8) * 0.34)
       } else {
-        ref.current.position.x = THREE.MathUtils.damp(ref.current.position.x, 0, 3, delta)
-        ref.current.position.z = THREE.MathUtils.damp(ref.current.position.z, 0, 3, delta)
+        ref.current.position.x = THREE.MathUtils.damp(ref.current.position.x, target.current.x, 3, delta)
+        ref.current.position.z = THREE.MathUtils.damp(ref.current.position.z, target.current.z, 3, delta)
         ref.current.rotation.y += delta * (action === 'play' ? 0.8 : 0.12)
       }
     }
@@ -139,7 +161,8 @@ function HabitatObjects({ area, onCollect }: { area: HabitatArea; onCollect: () 
   const color = area === 'crystal' ? '#6fffd2' : area === 'nebula' ? '#b58aff' : '#39dfff'
   return <group ref={group} position={[2.45, 0.2, -1.1]}><mesh rotation={[0.3, 0.4, 0]} onClick={onCollect}><octahedronGeometry args={[0.28, 0]} /><meshStandardMaterial color={color} emissive={color} emissiveIntensity={1.6} metalness={0.4} roughness={0.2} /></mesh><pointLight color={color} intensity={2.5} distance={2.5} /></group>
 }
-function World({ modelUrl, action, theme, area, wandering, onCollect }: { modelUrl: string | null; action: string; theme: HabitatTheme; area: HabitatArea; wandering: boolean; onCollect: () => void }) {
+function World({ modelUrl, action, theme, area, wandering, onCollect, onFeed, onPlay }: { modelUrl: string | null; action: string; theme: HabitatTheme; area: HabitatArea; wandering: boolean; onCollect: () => void; onFeed: () => void; onPlay: () => void }) {
+  const target = useRef(new THREE.Vector3(0,0,0))
   const palette = THEMES[theme]
   const areaName = area === 'sanctuary' ? 'NEON SANCTUARY' : area === 'crystal' ? 'CRYSTAL GARDEN' : 'NEBULA RIDGE'
   return <Canvas shadows camera={{ position: [0, 2.35, 5.4], fov: 38 }} dpr={[1, 1.7]}>
@@ -152,8 +175,9 @@ function World({ modelUrl, action, theme, area, wandering, onCollect }: { modelU
     <Stars radius={55} depth={35} count={1800} factor={2} saturation={0.4} fade speed={0.5} />
     <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]} receiveShadow><circleGeometry args={[5, 64]} /><meshStandardMaterial color={palette.floor} metalness={0.65} roughness={0.4} /></mesh>
     <gridHelper args={[10, 40, '#1679a8', '#102a46']} position={[0, 0.015, 0]} />
+    <mesh rotation={[-Math.PI/2,0,0]} position={[0,0.04,0]} onPointerMove={e=>{if(!wandering) target.current.set(THREE.MathUtils.clamp(e.point.x,-2.4,2.4),0,THREE.MathUtils.clamp(e.point.z,-2.4,2.4))}} onPointerLeave={()=>target.current.set(0,0,0)}><planeGeometry args={[10,10]}/><meshBasicMaterial transparent opacity={0} depthWrite={false}/></mesh>
     <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.025, 0]}><ringGeometry args={[2.2, 2.23, 96]} /><meshBasicMaterial color={palette.glow} /></mesh>
-    <Suspense fallback={null}>{modelUrl ? <PetModel url={modelUrl} action={action} wandering={wandering} /> : <DemoPet action={action} wandering={wandering} />}<HabitatObjects area={area} onCollect={onCollect}/><Environment preset={area === 'crystal' ? 'forest' : area === 'nebula' ? 'night' : 'city'} /></Suspense>
+    <Suspense fallback={null}>{modelUrl ? <PetModel url={modelUrl} action={action} wandering={wandering} target={target}/> : <DemoPet action={action} wandering={wandering} target={target}/>}<HabitatObjects area={area} onCollect={onCollect}/><mesh position={[-1.9,0.22,0.2]} onClick={onFeed}><sphereGeometry args={[0.22,20,20]}/><meshStandardMaterial color="#ffb65e" emissive="#a94c12" emissiveIntensity={0.7}/></mesh><mesh position={[1.8,0.18,0.25]} onClick={onPlay}><dodecahedronGeometry args={[0.2,0]}/><meshStandardMaterial color="#cf8cff" emissive="#6d27b5" emissiveIntensity={0.9}/></mesh><Environment preset={area === 'crystal' ? 'forest' : area === 'nebula' ? 'night' : 'city'} /></Suspense>
     <ContactShadows position={[0, 0.025, 0]} opacity={0.55} scale={5} blur={2.5} far={3} />
     <OrbitControls makeDefault target={[0, 1.05, 0]} minDistance={2.2} maxDistance={8} minPolarAngle={0.25} maxPolarAngle={Math.PI / 2.02} />
   </Canvas>
@@ -175,11 +199,23 @@ export default function App() {
   const [collection, setCollection] = useState<SavedPet[]>([])
   const [shards, setShards] = useState(0)
   const [personality, setPersonality] = useState<'Curious' | 'Playful' | 'Calm'>('Curious')
+  const [saveReady, setSaveReady] = useState(false)
+  const [lastSavedLabel, setLastSavedLabel] = useState('Loading save...')
   const gainBond = () => { setBondXp(v => v + 10); setQuestProgress(v => Math.min(5, v + 1)) }
   const inputRef = useRef<HTMLInputElement>(null)
   useEffect(() => {
     let active = true
     readCollection().then(items => { if (active) setCollection(items) }).catch(() => {})
+    readGame().then(saved => {
+      if (!active) return
+      if (saved) {
+        const elapsed = Math.min(10080, Math.max(0, (Date.now()-saved.lastSaved)/60000))
+        setHunger(Math.max(0,saved.hunger-elapsed*0.35)); setEnergy(Math.max(0,saved.energy-elapsed*0.22)); setHappy(Math.max(0,saved.happy-elapsed*0.12))
+        setBondXp(saved.bondXp); setQuestProgress(saved.questProgress); setShards(saved.shards); setPersonality(saved.personality); setTheme(saved.theme); setArea(saved.area)
+        setNotice(elapsed>2?'Your pet missed you while you were away.':'Welcome back! Your progress has been restored.')
+      }
+      setSaveReady(true)
+    }).catch(()=>{if(active)setSaveReady(true)})
     readPet().then(saved => {
       if (active && saved) {
         const url = URL.createObjectURL(saved.data)
@@ -190,6 +226,16 @@ export default function App() {
     return () => { active = false }
   }, [])
   useEffect(() => () => { if (modelUrl) URL.revokeObjectURL(modelUrl) }, [modelUrl])
+  useEffect(() => {
+    if (!saveReady) return
+    const timer=window.setTimeout(()=>saveGame({hunger,energy,happy,bondXp,questProgress,shards,personality,theme,area,lastSaved:Date.now()}).then(()=>setLastSavedLabel('Saved on this device')).catch(()=>setLastSavedLabel('Save failed')),500)
+    return ()=>window.clearTimeout(timer)
+  },[saveReady,hunger,energy,happy,bondXp,questProgress,shards,personality,theme,area])
+  useEffect(() => {
+    const timer=window.setInterval(()=>{setHunger(v=>Math.max(0,v-0.35));setEnergy(v=>action==='sleep'?Math.min(100,v+0.8):Math.max(0,v-0.22));setHappy(v=>Math.max(0,v-0.12))},60000)
+    return ()=>window.clearInterval(timer)
+  },[action])
+  useEffect(()=>{if(!['feed','play','jump'].includes(action))return;const timer=window.setTimeout(()=>setAction('idle'),3500);return()=>window.clearTimeout(timer)},[action])
   const actionsList = useMemo(() => [
     { id: 'feed', label: 'Feed', icon: Utensils, run: () => { setHunger(v => Math.min(100, v + 24)); setHappy(v => Math.min(100, v + 4)); setAction('feed'); gainBond(); setNotice('Yum! Your pet enjoyed the meal.') } },
     { id: 'play', label: 'Play', icon: Gamepad2, run: () => { setHappy(v => Math.min(100, v + 18)); setEnergy(v => Math.max(0, v - 14)); setAction('play'); gainBond(); setNotice('Play time! Your pet is having fun.') } },
@@ -221,10 +267,10 @@ export default function App() {
       <div className="progress-card habitat-card"><div className="progress-icon"><Palette size={18}/></div><div className="progress-copy"><span>HABITAT STYLE</span><b>Change your world</b><div className="theme-switch">{(['neon','aurora','sunset'] as HabitatTheme[]).map(t=><button key={t} className={`theme-choice ${theme===t?'active':''} ${t}`} onClick={()=>setTheme(t)}>{THEMES[t].label}</button>)}</div></div></div>
     </section>
     <section className="workspace">
-      <div className="world-panel"><div className="world-head"><div><span className="section-kicker">PET HABITAT / 001</span><h2>{petName}</h2></div><span className="live-tag"><i/> LIVE</span></div><div className="scene"><World modelUrl={modelUrl} action={action} theme={theme} area={area} wandering={wandering} onCollect={()=>{setShards(v=>v+1);setNotice('Habitat energy collected! Your companion loves exploring.')}}/><div className="scene-tip"><RotateCcw size={13}/> Drag to rotate · Scroll to zoom</div><div className="scene-label"><span>✦</span> {area === 'sanctuary' ? 'NEON SANCTUARY' : area === 'crystal' ? 'CRYSTAL GARDEN' : 'NEBULA RIDGE'}</div></div><div className="world-foot"><span><span className="pulse"/> WORLD ACTIVE</span><span>{fileName ? fileName : 'DEMO COMPANION'} · {modelUrl ? 'CUSTOM MODEL' : 'STARTER PET'}</span></div></div>
+      <div className="world-panel"><div className="world-head"><div><span className="section-kicker">PET HABITAT / 001</span><h2>{petName}</h2></div><span className="live-tag"><i/> LIVE</span></div><div className="scene"><World modelUrl={modelUrl} action={action} theme={theme} area={area} wandering={wandering} onCollect={()=>{setShards(v=>v+1);setNotice('Habitat energy collected! Your companion loves exploring.')}} onFeed={()=>actionsList[0].run()} onPlay={()=>actionsList[1].run()}/><div className="scene-tip"><RotateCcw size={13}/> Drag to rotate · Scroll to zoom</div><div className="scene-label"><span>✦</span> {area === 'sanctuary' ? 'NEON SANCTUARY' : area === 'crystal' ? 'CRYSTAL GARDEN' : 'NEBULA RIDGE'}</div></div><div className="world-foot"><span><span className="pulse"/> WORLD ACTIVE</span><span>{fileName ? fileName : 'DEMO COMPANION'} · {modelUrl ? 'CUSTOM MODEL' : 'STARTER PET'}</span></div></div>
       <aside className="control-panel"><div className="panel-heading"><div><span className="section-kicker">COMPANION STATUS</span><h2>Care center</h2></div><span className="level">LVL 01</span></div><div className="pet-identity"><div className="avatar"><PawPrint size={25}/></div><div><strong>{petName}</strong><small>{modelUrl ? 'Your imported companion' : 'Little star creature'}</small></div><span className="mood">{personality.toUpperCase()}</span></div>
         <div className="stats">{[{label:'HUNGER',value:hunger,color:'cyan'},{label:'ENERGY',value:energy,color:'purple'},{label:'HAPPINESS',value:happy,color:'pink'}].map(s=><div className="stat" key={s.label}><div><span>{s.label}</span><b>{s.value}%</b></div><div className="track"><i className={s.color} style={{width:s.value+'%'}}/></div></div>)}</div>
-        <div className="personality-row"><span>PERSONALITY</span><select value={personality} onChange={e=>setPersonality(e.target.value as 'Curious'|'Playful'|'Calm')}><option>Curious</option><option>Playful</option><option>Calm</option></select><b>✦ {shards} SHARDS</b></div><div className="action-title">INTERACT WITH YOUR PET</div>
+        <div className="personality-row"><span>PERSONALITY</span><select value={personality} onChange={e=>setPersonality(e.target.value as 'Curious'|'Playful'|'Calm')}><option>Curious</option><option>Playful</option><option>Calm</option></select><b>✦ {shards} SHARDS</b></div><div className="save-status"><i className={lastSavedLabel==='Saved on this device'?'ok':''}/>{lastSavedLabel}</div><div className="action-title">INTERACT WITH YOUR PET</div>
         <button className={`wander-toggle ${wandering ? 'active' : ''}`} onClick={() => { setWandering(v => !v); setAction('idle'); setNotice(wandering ? 'Your pet came back to the habitat center.' : 'Free roam enabled. Your pet is exploring the habitat!') }}><Sparkles size={15}/><span>{wandering ? 'Stop free roam' : 'Let pet wander freely'}</span><i>{wandering ? 'ON' : 'OFF'}</i></button><div className="action-grid">{actionsList.map(a=><button key={a.id} className={'action-button '+(action===a.id?'selected':'')} onClick={a.run}><a.icon size={18}/><span>{a.label}</span></button>)}</div>
         <div className="notice"><Sparkles size={15}/><span>{notice}</span></div>
         <div className="area-picker"><div className="action-title">EXPLORE HABITATS</div><div className="area-grid">{([{id:'sanctuary',label:'Sanctuary',sub:'Neon city'},{id:'crystal',label:'Crystal',sub:'Mystic garden'},{id:'nebula',label:'Nebula',sub:'Star ridge'}] as {id:HabitatArea;label:string;sub:string}[]).map(a=><button key={a.id} className={`area-button ${area===a.id?'active':''}`} onClick={()=>setArea(a.id)}><b>{a.label}</b><small>{a.sub}</small></button>)}</div></div>
