@@ -2,7 +2,7 @@
 
 A browser-based 3D cyber pet playground by VNXYTech. Bring your own GLB/GLTF character and explore neon habitats.
 
-**Current release: v0.4.0**
+**Current release: v0.5.0**
 
 ## Features
 - Responsive 3D scene with orbit camera, lighting and cyber habitat.
@@ -17,6 +17,10 @@ A browser-based 3D cyber pet playground by VNXYTech. Bring your own GLB/GLTF cha
 - Click the floating habitat crystal to collect energy shards.
 - Companion Bond XP and a five-interaction daily quest.
 - Automatic model scaling, centering and floor alignment.
+- Pet follows mouse or touch movement across the habitat floor.
+- Hunger, energy and happiness gradually change over time; offline time is accounted for when returning.
+- Clickable orange food orb and purple play toy inside the 3D habitat.
+- Game progress (care stats, bond XP, quest progress, shards, personality, theme and area) is saved locally in IndexedDB.
 
 ## Run locally
 `npm install`
