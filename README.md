@@ -2,7 +2,7 @@
 
 A browser-based 3D cyber pet playground by VNXYTech. Bring your own GLB/GLTF character and explore neon habitats.
 
-**Current release: v0.3.0**
+**Current release: v0.4.0**
 
 ## Features
 - Responsive 3D scene with orbit camera, lighting and cyber habitat.
@@ -12,7 +12,9 @@ A browser-based 3D cyber pet playground by VNXYTech. Bring your own GLB/GLTF cha
 - Free-roam mode: pets wander around the habitat; models with walk/run clips use their included glTF animation when available.
 - Three habitat areas: Neon Sanctuary, Crystal Garden and Nebula Ridge.
 - Neon, Aurora and Sunset visual themes.
-- Feed, play, sleep and pet interactions with care stats.
+- Feed, play, sleep, pet and jump interactions with care stats.
+- Choose a companion personality label: Curious, Playful or Calm.
+- Click the floating habitat crystal to collect energy shards.
 - Companion Bond XP and a five-interaction daily quest.
 - Automatic model scaling, centering and floor alignment.
 
