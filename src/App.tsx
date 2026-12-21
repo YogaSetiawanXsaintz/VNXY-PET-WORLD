@@ -38,6 +38,24 @@ function PetModel({ url, action }: { url: string; action: string }) {
   const group = useRef<THREE.Group>(null)
   const gltf = useGLTF(url)
   const { actions, names } = useAnimations(gltf.animations, group)
+
+  // Fit every imported model to a consistent world-space size and place its
+  // lowest point on the habitat floor. This handles very different GLB units.
+  const fit = useMemo(() => {
+    gltf.scene.updateMatrixWorld(true)
+    const bounds = new THREE.Box3().setFromObject(gltf.scene)
+    const size = new THREE.Vector3()
+    const center = new THREE.Vector3()
+    bounds.getSize(size)
+    bounds.getCenter(center)
+    const largest = Math.max(size.x, size.y, size.z, 0.001)
+    const scale = 2.15 / largest
+    return {
+      scale,
+      position: new THREE.Vector3(-center.x * scale, -bounds.min.y * scale, -center.z * scale)
+    }
+  }, [gltf.scene])
+
   useEffect(() => {
     Object.values(actions).forEach(a => a?.fadeOut(0.15))
     const key = action === 'sleep' ? names.find(n => /sleep|idle/i.test(n)) : action === 'play' ? names.find(n => /run|walk|jump|play/i.test(n)) : names.find(n => /idle|stand/i.test(n))
@@ -45,10 +63,14 @@ function PetModel({ url, action }: { url: string; action: string }) {
     selected?.reset().fadeIn(0.2).play()
     return () => { selected?.fadeOut(0.15) }
   }, [actions, names, action])
+
   useFrame((_, delta) => {
     if (group.current) group.current.rotation.y += delta * (action === 'play' ? 0.55 : 0.08)
   })
-  return <group ref={group}><primitive object={gltf.scene} scale={1.5} position={[0, -0.9, 0]} /></group>
+
+  return <group ref={group} position={fit.position} scale={fit.scale}>
+    <primitive object={gltf.scene} />
+  </group>
 }
 function DemoPet({ action }: { action: string }) {
   const ref = useRef<THREE.Group>(null)
@@ -67,7 +89,7 @@ function DemoPet({ action }: { action: string }) {
   </group>
 }
 function World({ modelUrl, action }: { modelUrl: string | null; action: string }) {
-  return <Canvas shadows camera={{ position: [3.5, 2.7, 5.5], fov: 42 }} dpr={[1, 1.7]}>
+  return <Canvas shadows camera={{ position: [0, 2.35, 5.4], fov: 38 }} dpr={[1, 1.7]}>
     <color attach="background" args={['#07111f']} />
     <fog attach="fog" args={['#07111f', 8, 18]} />
     <ambientLight intensity={0.8} />
@@ -75,12 +97,12 @@ function World({ modelUrl, action }: { modelUrl: string | null; action: string }
     <pointLight position={[-3, 2, -2]} color="#367bff" intensity={18} />
     <pointLight position={[3, 1, 2]} color="#a34dff" intensity={12} />
     <Stars radius={55} depth={35} count={1800} factor={2} saturation={0.4} fade speed={0.5} />
-    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.85, 0]} receiveShadow><circleGeometry args={[5, 64]} /><meshStandardMaterial color="#0c1d35" metalness={0.65} roughness={0.4} /></mesh>
-    <gridHelper args={[10, 40, '#1679a8', '#102a46']} position={[0, -0.82, 0]} />
-    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.8, 0]}><ringGeometry args={[2.2, 2.23, 96]} /><meshBasicMaterial color="#20d9ff" /></mesh>
+    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]} receiveShadow><circleGeometry args={[5, 64]} /><meshStandardMaterial color="#0c1d35" metalness={0.65} roughness={0.4} /></mesh>
+    <gridHelper args={[10, 40, '#1679a8', '#102a46']} position={[0, 0.015, 0]} />
+    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.025, 0]}><ringGeometry args={[2.2, 2.23, 96]} /><meshBasicMaterial color="#20d9ff" /></mesh>
     <Suspense fallback={null}>{modelUrl ? <PetModel url={modelUrl} action={action} /> : <DemoPet action={action} />}<Environment preset="city" /></Suspense>
-    <ContactShadows position={[0, -0.79, 0]} opacity={0.55} scale={8} blur={2.5} far={3} />
-    <OrbitControls makeDefault minDistance={2.5} maxDistance={10} maxPolarAngle={Math.PI / 2.05} />
+    <ContactShadows position={[0, 0.025, 0]} opacity={0.55} scale={5} blur={2.5} far={3} />
+    <OrbitControls makeDefault target={[0, 1.05, 0]} minDistance={2.2} maxDistance={8} minPolarAngle={0.25} maxPolarAngle={Math.PI / 2.02} />
   </Canvas>
 }
 export default function App() {
