@@ -2,10 +2,17 @@ import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, useFrame } from '@react-three/fiber'
 import { ContactShadows, Environment, OrbitControls, Stars, useAnimations, useGLTF } from '@react-three/drei'
 import * as THREE from 'three'
-import { Upload, Heart, Utensils, Gamepad2, Moon, Sparkles, RotateCcw, PawPrint, Zap, Box } from 'lucide-react'
+import { Upload, Heart, Utensils, Gamepad2, Moon, Sparkles, RotateCcw, PawPrint, Zap, Box, Trophy, Palette, Star } from 'lucide-react'
 
 type PetFile = { name: string; data: Blob }
 const DB_NAME = 'vnxy-pet-world'
+const APP_VERSION = 'v0.2.0'
+type HabitatTheme = 'neon' | 'aurora' | 'sunset'
+const THEMES: Record<HabitatTheme, { label: string; floor: string; glow: string; light: string }> = {
+  neon: { label: 'Neon', floor: '#0c1d35', glow: '#20d9ff', light: '#367bff' },
+  aurora: { label: 'Aurora', floor: '#102b32', glow: '#57f0c4', light: '#20c9a2' },
+  sunset: { label: 'Sunset', floor: '#342039', glow: '#ff9b75', light: '#e87955' }
+}
 function openDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, 1)
@@ -88,18 +95,19 @@ function DemoPet({ action }: { action: string }) {
     <mesh position={[0, -0.35, 0.08]}><torusGeometry args={[0.72, 0.055, 10, 48]} /><meshStandardMaterial color="#8a5cff" emissive="#5b2bff" emissiveIntensity={1.5} /></mesh>
   </group>
 }
-function World({ modelUrl, action }: { modelUrl: string | null; action: string }) {
+function World({ modelUrl, action, theme }: { modelUrl: string | null; action: string; theme: HabitatTheme }) {
+  const palette = THEMES[theme]
   return <Canvas shadows camera={{ position: [0, 2.35, 5.4], fov: 38 }} dpr={[1, 1.7]}>
     <color attach="background" args={['#07111f']} />
     <fog attach="fog" args={['#07111f', 8, 18]} />
     <ambientLight intensity={0.8} />
     <directionalLight position={[4, 7, 5]} intensity={2.2} castShadow />
-    <pointLight position={[-3, 2, -2]} color="#367bff" intensity={18} />
+    <pointLight position={[-3, 2, -2]} color={palette.light} intensity={18} />
     <pointLight position={[3, 1, 2]} color="#a34dff" intensity={12} />
     <Stars radius={55} depth={35} count={1800} factor={2} saturation={0.4} fade speed={0.5} />
-    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]} receiveShadow><circleGeometry args={[5, 64]} /><meshStandardMaterial color="#0c1d35" metalness={0.65} roughness={0.4} /></mesh>
+    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]} receiveShadow><circleGeometry args={[5, 64]} /><meshStandardMaterial color={palette.floor} metalness={0.65} roughness={0.4} /></mesh>
     <gridHelper args={[10, 40, '#1679a8', '#102a46']} position={[0, 0.015, 0]} />
-    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.025, 0]}><ringGeometry args={[2.2, 2.23, 96]} /><meshBasicMaterial color="#20d9ff" /></mesh>
+    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.025, 0]}><ringGeometry args={[2.2, 2.23, 96]} /><meshBasicMaterial color={palette.glow} /></mesh>
     <Suspense fallback={null}>{modelUrl ? <PetModel url={modelUrl} action={action} /> : <DemoPet action={action} />}<Environment preset="city" /></Suspense>
     <ContactShadows position={[0, 0.025, 0]} opacity={0.55} scale={5} blur={2.5} far={3} />
     <OrbitControls makeDefault target={[0, 1.05, 0]} minDistance={2.2} maxDistance={8} minPolarAngle={0.25} maxPolarAngle={Math.PI / 2.02} />
@@ -114,6 +122,10 @@ export default function App() {
   const [energy, setEnergy] = useState(86)
   const [happy, setHappy] = useState(91)
   const [notice, setNotice] = useState('Your cyber pet is waiting for you.')
+  const [theme, setTheme] = useState<HabitatTheme>('neon')
+  const [bondXp, setBondXp] = useState(0)
+  const [questProgress, setQuestProgress] = useState(0)
+  const gainBond = () => { setBondXp(v => v + 10); setQuestProgress(v => Math.min(5, v + 1)) }
   const inputRef = useRef<HTMLInputElement>(null)
   useEffect(() => {
     let active = true
@@ -128,10 +140,10 @@ export default function App() {
   }, [])
   useEffect(() => () => { if (modelUrl) URL.revokeObjectURL(modelUrl) }, [modelUrl])
   const actionsList = useMemo(() => [
-    { id: 'feed', label: 'Feed', icon: Utensils, run: () => { setHunger(v => Math.min(100, v + 24)); setHappy(v => Math.min(100, v + 4)); setAction('idle'); setNotice('Yum! Your pet enjoyed the meal.') } },
-    { id: 'play', label: 'Play', icon: Gamepad2, run: () => { setHappy(v => Math.min(100, v + 18)); setEnergy(v => Math.max(0, v - 14)); setAction('play'); setNotice('Play time! Your pet is having fun.') } },
-    { id: 'sleep', label: 'Sleep', icon: Moon, run: () => { setEnergy(v => Math.min(100, v + 25)); setAction('sleep'); setNotice('Rest mode activated. Sweet dreams!') } },
-    { id: 'pet', label: 'Pet', icon: Heart, run: () => { setHappy(v => Math.min(100, v + 12)); setAction('idle'); setNotice('A little affection goes a long way.') } }
+    { id: 'feed', label: 'Feed', icon: Utensils, run: () => { setHunger(v => Math.min(100, v + 24)); setHappy(v => Math.min(100, v + 4)); setAction('idle'); gainBond(); setNotice('Yum! Your pet enjoyed the meal.') } },
+    { id: 'play', label: 'Play', icon: Gamepad2, run: () => { setHappy(v => Math.min(100, v + 18)); setEnergy(v => Math.max(0, v - 14)); setAction('play'); gainBond(); setNotice('Play time! Your pet is having fun.') } },
+    { id: 'sleep', label: 'Sleep', icon: Moon, run: () => { setEnergy(v => Math.min(100, v + 25)); setAction('sleep'); gainBond(); setNotice('Rest mode activated. Sweet dreams!') } },
+    { id: 'pet', label: 'Pet', icon: Heart, run: () => { setHappy(v => Math.min(100, v + 12)); setAction('idle'); gainBond(); setNotice('A little affection goes a long way.') } }
   ], [])
   async function handleUpload(file?: File) {
     if (!file) return
@@ -146,11 +158,16 @@ export default function App() {
   return <main className="app-shell">
     <header className="topbar">
       <a className="brand" href="#"><span className="brand-mark"><PawPrint size={21}/></span><span>VNXY <b>PET WORLD</b><small>CYBER COMPANION UNIVERSE</small></span></a>
-      <div className="top-actions"><span className="online"><i/> LOCAL WORLD</span><button className="upload-btn" onClick={() => inputRef.current?.click()}><Upload size={16}/> Import 3D Pet</button><input ref={inputRef} type="file" accept=".glb,.gltf,model/gltf-binary,model/gltf+json" hidden onChange={e => handleUpload(e.target.files?.[0])}/></div>
+      <div className="top-actions"><span className="online"><i/> LOCAL WORLD</span><span className="version-pill">{APP_VERSION}</span><button className="upload-btn" onClick={() => inputRef.current?.click()}><Upload size={16}/> Import 3D Pet</button><input ref={inputRef} type="file" accept=".glb,.gltf,model/gltf-binary,model/gltf+json" hidden onChange={e => handleUpload(e.target.files?.[0])}/></div>
     </header>
     <section className="hero"><div><div className="eyebrow"><Sparkles size={14}/> YOUR OWN DIGITAL UNIVERSE</div><h1>Meet your <em>cyber</em><br/>companion.</h1><p>A little world. A new friend. Your 3D character, brought to life.</p></div><div className="hero-chip"><Zap size={16}/><span>WEB 3D ENGINE<br/><b>POWERED BY THREE.JS</b></span></div></section>
+    <section className="progress-strip">
+      <div className="progress-card quest-card"><div className="progress-icon"><Trophy size={18}/></div><div className="progress-copy"><span>DAILY QUEST</span><b>{questProgress >= 5 ? 'Quest complete!' : 'Spend time together'}</b><small>{questProgress}/5 interactions · {questProgress >= 5 ? 'Reward claimed' : 'Earn bond points'}</small><div className="quest-track"><i style={{width: `${questProgress * 20}%`}}/></div></div></div>
+      <div className="progress-card bond-card"><div className="progress-icon"><Star size={18}/></div><div className="progress-copy"><span>COMPANION BOND</span><b>{bondXp} XP</b><small>Level {Math.floor(bondXp / 100) + 1} · Next level at {100 - bondXp % 100} XP</small><div className="quest-track"><i style={{width: `${bondXp % 100}%`}}/></div></div></div>
+      <div className="progress-card habitat-card"><div className="progress-icon"><Palette size={18}/></div><div className="progress-copy"><span>HABITAT STYLE</span><b>Change your world</b><div className="theme-switch">{(['neon','aurora','sunset'] as HabitatTheme[]).map(t=><button key={t} className={`theme-choice ${theme===t?'active':''} ${t}`} onClick={()=>setTheme(t)}>{THEMES[t].label}</button>)}</div></div></div>
+    </section>
     <section className="workspace">
-      <div className="world-panel"><div className="world-head"><div><span className="section-kicker">PET HABITAT / 001</span><h2>{petName}</h2></div><span className="live-tag"><i/> LIVE</span></div><div className="scene"><World modelUrl={modelUrl} action={action}/><div className="scene-tip"><RotateCcw size={13}/> Drag to rotate · Scroll to zoom</div><div className="scene-label"><span>✦</span> NEON SANCTUARY</div></div><div className="world-foot"><span><span className="pulse"/> WORLD ACTIVE</span><span>{fileName ? fileName : 'DEMO COMPANION'} · {modelUrl ? 'CUSTOM MODEL' : 'STARTER PET'}</span></div></div>
+      <div className="world-panel"><div className="world-head"><div><span className="section-kicker">PET HABITAT / 001</span><h2>{petName}</h2></div><span className="live-tag"><i/> LIVE</span></div><div className="scene"><World modelUrl={modelUrl} action={action} theme={theme}/><div className="scene-tip"><RotateCcw size={13}/> Drag to rotate · Scroll to zoom</div><div className="scene-label"><span>✦</span> NEON SANCTUARY</div></div><div className="world-foot"><span><span className="pulse"/> WORLD ACTIVE</span><span>{fileName ? fileName : 'DEMO COMPANION'} · {modelUrl ? 'CUSTOM MODEL' : 'STARTER PET'}</span></div></div>
       <aside className="control-panel"><div className="panel-heading"><div><span className="section-kicker">COMPANION STATUS</span><h2>Care center</h2></div><span className="level">LVL 01</span></div><div className="pet-identity"><div className="avatar"><PawPrint size={25}/></div><div><strong>{petName}</strong><small>{modelUrl ? 'Your imported companion' : 'Little star creature'}</small></div><span className="mood">HAPPY</span></div>
         <div className="stats">{[{label:'HUNGER',value:hunger,color:'cyan'},{label:'ENERGY',value:energy,color:'purple'},{label:'HAPPINESS',value:happy,color:'pink'}].map(s=><div className="stat" key={s.label}><div><span>{s.label}</span><b>{s.value}%</b></div><div className="track"><i className={s.color} style={{width:s.value+'%'}}/></div></div>)}</div>
         <div className="action-title">INTERACT WITH YOUR PET</div><div className="action-grid">{actionsList.map(a=><button key={a.id} className={'action-button '+(action===a.id?'selected':'')} onClick={a.run}><a.icon size={18}/><span>{a.label}</span></button>)}</div>
@@ -158,6 +175,6 @@ export default function App() {
         <div className="import-card" onClick={() => inputRef.current?.click()} role="button" tabIndex={0} onKeyDown={e => { if(e.key==='Enter') inputRef.current?.click() }}><div className="import-icon"><Box size={19}/></div><div><b>{modelUrl ? 'Replace your 3D pet' : 'Bring your own character'}</b><small>Import a GLB / GLTF model · saved locally</small></div><Upload size={16}/></div>
       </aside>
     </section>
-    <footer><span>© 2026 VNXYTECH · PET WORLD</span><span>YOUR MODELS STAY ON THIS DEVICE <i>•</i> NO ACCOUNT REQUIRED</span></footer>
+    <footer><span>© 2026 VNXYTECH · PET WORLD <b className="footer-version">{APP_VERSION}</b></span><span>YOUR MODELS STAY ON THIS DEVICE <i>•</i> NO ACCOUNT REQUIRED</span></footer>
   </main>
 }
