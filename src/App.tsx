@@ -6,8 +6,10 @@ import { Upload, Heart, Utensils, Gamepad2, Moon, Sparkles, RotateCcw, PawPrint,
 
 type PetFile = { name: string; data: Blob }
 const DB_NAME = 'vnxy-pet-world'
-const APP_VERSION = 'v0.2.0'
+const APP_VERSION = 'v0.3.0'
 type HabitatTheme = 'neon' | 'aurora' | 'sunset'
+type HabitatArea = 'sanctuary' | 'crystal' | 'nebula'
+type SavedPet = PetFile & { id: string }
 const THEMES: Record<HabitatTheme, { label: string; floor: string; glow: string; light: string }> = {
   neon: { label: 'Neon', floor: '#0c1d35', glow: '#20d9ff', light: '#367bff' },
   aurora: { label: 'Aurora', floor: '#102b32', glow: '#57f0c4', light: '#20c9a2' },
@@ -15,8 +17,12 @@ const THEMES: Record<HabitatTheme, { label: string; floor: string; glow: string;
 }
 function openDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1)
-    req.onupgradeneeded = () => req.result.createObjectStore('pet', { keyPath: 'id' })
+    const req = indexedDB.open(DB_NAME, 2)
+    req.onupgradeneeded = () => {
+      const db = req.result
+      if (!db.objectStoreNames.contains('pet')) db.createObjectStore('pet', { keyPath: 'id' })
+      if (!db.objectStoreNames.contains('collection')) db.createObjectStore('collection', { keyPath: 'id' })
+    }
     req.onsuccess = () => resolve(req.result)
     req.onerror = () => reject(req.error)
   })
@@ -24,8 +30,10 @@ function openDB(): Promise<IDBDatabase> {
 async function savePet(file: File) {
   const db = await openDB()
   await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction('pet', 'readwrite')
-    tx.objectStore('pet').put({ id: 'active', name: file.name, data: file } satisfies PetFile & { id: string })
+    const tx = db.transaction(['pet', 'collection'], 'readwrite')
+    const record = { id: `${file.name}-${file.lastModified}`, name: file.name, data: file }
+    tx.objectStore('pet').put({ ...record, id: 'active' })
+    tx.objectStore('collection').put(record)
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error)
   })
@@ -41,7 +49,17 @@ async function readPet(): Promise<PetFile | null> {
   db.close()
   return result
 }
-function PetModel({ url, action }: { url: string; action: string }) {
+async function readCollection(): Promise<SavedPet[]> {
+  const db = await openDB()
+  const rows = await new Promise<SavedPet[]>((resolve, reject) => {
+    const req = db.transaction('collection', 'readonly').objectStore('collection').getAll()
+    req.onsuccess = () => resolve(req.result || [])
+    req.onerror = () => reject(req.error)
+  })
+  db.close()
+  return rows
+}
+function PetModel({ url, action, wandering }: { url: string; action: string; wandering: boolean }) {
   const group = useRef<THREE.Group>(null)
   const gltf = useGLTF(url)
   const { actions, names } = useAnimations(gltf.animations, group)
@@ -65,26 +83,45 @@ function PetModel({ url, action }: { url: string; action: string }) {
 
   useEffect(() => {
     Object.values(actions).forEach(a => a?.fadeOut(0.15))
-    const key = action === 'sleep' ? names.find(n => /sleep|idle/i.test(n)) : action === 'play' ? names.find(n => /run|walk|jump|play/i.test(n)) : names.find(n => /idle|stand/i.test(n))
+    const key = wandering ? names.find(n => /walk|run/i.test(n)) : action === 'sleep' ? names.find(n => /sleep|idle/i.test(n)) : action === 'play' ? names.find(n => /run|walk|jump|play/i.test(n)) : names.find(n => /idle|stand/i.test(n))
     const selected = key ? actions[key] : actions[names[0]]
     selected?.reset().fadeIn(0.2).play()
     return () => { selected?.fadeOut(0.15) }
   }, [actions, names, action])
 
-  useFrame((_, delta) => {
-    if (group.current) group.current.rotation.y += delta * (action === 'play' ? 0.55 : 0.08)
+  useFrame((state, delta) => {
+    if (!group.current) return
+    if (wandering) {
+      const t = state.clock.elapsedTime * 0.42
+      group.current.position.x = Math.sin(t) * 1.35
+      group.current.position.z = Math.cos(t * 0.8) * 0.9
+      group.current.rotation.y = Math.atan2(Math.cos(t) * 0.42, -Math.sin(t * 0.8) * 0.34)
+    } else {
+      group.current.position.x = THREE.MathUtils.damp(group.current.position.x, 0, 3, delta)
+      group.current.position.z = THREE.MathUtils.damp(group.current.position.z, 0, 3, delta)
+      group.current.rotation.y += delta * (action === 'play' ? 0.55 : 0.08)
+    }
   })
 
-  return <group ref={group} position={fit.position} scale={fit.scale}>
-    <primitive object={gltf.scene} />
+  return <group ref={group}>
+    <group position={fit.position} scale={fit.scale}><primitive object={gltf.scene} /></group>
   </group>
 }
-function DemoPet({ action }: { action: string }) {
+function DemoPet({ action, wandering }: { action: string; wandering: boolean }) {
   const ref = useRef<THREE.Group>(null)
   useFrame((state, delta) => {
     if (ref.current) {
-      ref.current.position.y = Math.sin(state.clock.elapsedTime * (action === 'sleep' ? 0.7 : 1.8)) * (action === 'sleep' ? 0.025 : 0.09)
-      ref.current.rotation.y += delta * (action === 'play' ? 0.8 : 0.12)
+      ref.current.position.y = 0.1 + Math.sin(state.clock.elapsedTime * (action === 'sleep' ? 0.7 : 1.8)) * (action === 'sleep' ? 0.025 : 0.09)
+      if (wandering) {
+        const t = state.clock.elapsedTime * 0.42
+        ref.current.position.x = Math.sin(t) * 1.35
+        ref.current.position.z = Math.cos(t * 0.8) * 0.9
+        ref.current.rotation.y = Math.atan2(Math.cos(t) * 0.42, -Math.sin(t * 0.8) * 0.34)
+      } else {
+        ref.current.position.x = THREE.MathUtils.damp(ref.current.position.x, 0, 3, delta)
+        ref.current.position.z = THREE.MathUtils.damp(ref.current.position.z, 0, 3, delta)
+        ref.current.rotation.y += delta * (action === 'play' ? 0.8 : 0.12)
+      }
     }
   })
   return <group ref={ref} position={[0, 0.1, 0]}>
@@ -95,8 +132,9 @@ function DemoPet({ action }: { action: string }) {
     <mesh position={[0, -0.35, 0.08]}><torusGeometry args={[0.72, 0.055, 10, 48]} /><meshStandardMaterial color="#8a5cff" emissive="#5b2bff" emissiveIntensity={1.5} /></mesh>
   </group>
 }
-function World({ modelUrl, action, theme }: { modelUrl: string | null; action: string; theme: HabitatTheme }) {
+function World({ modelUrl, action, theme, area, wandering }: { modelUrl: string | null; action: string; theme: HabitatTheme; area: HabitatArea; wandering: boolean }) {
   const palette = THEMES[theme]
+  const areaName = area === 'sanctuary' ? 'NEON SANCTUARY' : area === 'crystal' ? 'CRYSTAL GARDEN' : 'NEBULA RIDGE'
   return <Canvas shadows camera={{ position: [0, 2.35, 5.4], fov: 38 }} dpr={[1, 1.7]}>
     <color attach="background" args={['#07111f']} />
     <fog attach="fog" args={['#07111f', 8, 18]} />
@@ -108,7 +146,7 @@ function World({ modelUrl, action, theme }: { modelUrl: string | null; action: s
     <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]} receiveShadow><circleGeometry args={[5, 64]} /><meshStandardMaterial color={palette.floor} metalness={0.65} roughness={0.4} /></mesh>
     <gridHelper args={[10, 40, '#1679a8', '#102a46']} position={[0, 0.015, 0]} />
     <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.025, 0]}><ringGeometry args={[2.2, 2.23, 96]} /><meshBasicMaterial color={palette.glow} /></mesh>
-    <Suspense fallback={null}>{modelUrl ? <PetModel url={modelUrl} action={action} /> : <DemoPet action={action} />}<Environment preset="city" /></Suspense>
+    <Suspense fallback={null}>{modelUrl ? <PetModel url={modelUrl} action={action} wandering={wandering} /> : <DemoPet action={action} wandering={wandering} />}<Environment preset={area === 'crystal' ? 'forest' : area === 'nebula' ? 'night' : 'city'} /></Suspense>
     <ContactShadows position={[0, 0.025, 0]} opacity={0.55} scale={5} blur={2.5} far={3} />
     <OrbitControls makeDefault target={[0, 1.05, 0]} minDistance={2.2} maxDistance={8} minPolarAngle={0.25} maxPolarAngle={Math.PI / 2.02} />
   </Canvas>
@@ -125,10 +163,14 @@ export default function App() {
   const [theme, setTheme] = useState<HabitatTheme>('neon')
   const [bondXp, setBondXp] = useState(0)
   const [questProgress, setQuestProgress] = useState(0)
+  const [wandering, setWandering] = useState(false)
+  const [area, setArea] = useState<HabitatArea>('sanctuary')
+  const [collection, setCollection] = useState<SavedPet[]>([])
   const gainBond = () => { setBondXp(v => v + 10); setQuestProgress(v => Math.min(5, v + 1)) }
   const inputRef = useRef<HTMLInputElement>(null)
   useEffect(() => {
     let active = true
+    readCollection().then(items => { if (active) setCollection(items) }).catch(() => {})
     readPet().then(saved => {
       if (active && saved) {
         const url = URL.createObjectURL(saved.data)
@@ -167,11 +209,14 @@ export default function App() {
       <div className="progress-card habitat-card"><div className="progress-icon"><Palette size={18}/></div><div className="progress-copy"><span>HABITAT STYLE</span><b>Change your world</b><div className="theme-switch">{(['neon','aurora','sunset'] as HabitatTheme[]).map(t=><button key={t} className={`theme-choice ${theme===t?'active':''} ${t}`} onClick={()=>setTheme(t)}>{THEMES[t].label}</button>)}</div></div></div>
     </section>
     <section className="workspace">
-      <div className="world-panel"><div className="world-head"><div><span className="section-kicker">PET HABITAT / 001</span><h2>{petName}</h2></div><span className="live-tag"><i/> LIVE</span></div><div className="scene"><World modelUrl={modelUrl} action={action} theme={theme}/><div className="scene-tip"><RotateCcw size={13}/> Drag to rotate · Scroll to zoom</div><div className="scene-label"><span>✦</span> NEON SANCTUARY</div></div><div className="world-foot"><span><span className="pulse"/> WORLD ACTIVE</span><span>{fileName ? fileName : 'DEMO COMPANION'} · {modelUrl ? 'CUSTOM MODEL' : 'STARTER PET'}</span></div></div>
+      <div className="world-panel"><div className="world-head"><div><span className="section-kicker">PET HABITAT / 001</span><h2>{petName}</h2></div><span className="live-tag"><i/> LIVE</span></div><div className="scene"><World modelUrl={modelUrl} action={action} theme={theme} area={area} wandering={wandering}/><div className="scene-tip"><RotateCcw size={13}/> Drag to rotate · Scroll to zoom</div><div className="scene-label"><span>✦</span> {area === 'sanctuary' ? 'NEON SANCTUARY' : area === 'crystal' ? 'CRYSTAL GARDEN' : 'NEBULA RIDGE'}</div></div><div className="world-foot"><span><span className="pulse"/> WORLD ACTIVE</span><span>{fileName ? fileName : 'DEMO COMPANION'} · {modelUrl ? 'CUSTOM MODEL' : 'STARTER PET'}</span></div></div>
       <aside className="control-panel"><div className="panel-heading"><div><span className="section-kicker">COMPANION STATUS</span><h2>Care center</h2></div><span className="level">LVL 01</span></div><div className="pet-identity"><div className="avatar"><PawPrint size={25}/></div><div><strong>{petName}</strong><small>{modelUrl ? 'Your imported companion' : 'Little star creature'}</small></div><span className="mood">HAPPY</span></div>
         <div className="stats">{[{label:'HUNGER',value:hunger,color:'cyan'},{label:'ENERGY',value:energy,color:'purple'},{label:'HAPPINESS',value:happy,color:'pink'}].map(s=><div className="stat" key={s.label}><div><span>{s.label}</span><b>{s.value}%</b></div><div className="track"><i className={s.color} style={{width:s.value+'%'}}/></div></div>)}</div>
-        <div className="action-title">INTERACT WITH YOUR PET</div><div className="action-grid">{actionsList.map(a=><button key={a.id} className={'action-button '+(action===a.id?'selected':'')} onClick={a.run}><a.icon size={18}/><span>{a.label}</span></button>)}</div>
+        <div className="action-title">INTERACT WITH YOUR PET</div>
+        <button className={`wander-toggle ${wandering ? 'active' : ''}`} onClick={() => { setWandering(v => !v); setAction('idle'); setNotice(wandering ? 'Your pet came back to the habitat center.' : 'Free roam enabled. Your pet is exploring the habitat!') }}><Sparkles size={15}/><span>{wandering ? 'Stop free roam' : 'Let pet wander freely'}</span><i>{wandering ? 'ON' : 'OFF'}</i></button><div className="action-grid">{actionsList.map(a=><button key={a.id} className={'action-button '+(action===a.id?'selected':'')} onClick={a.run}><a.icon size={18}/><span>{a.label}</span></button>)}</div>
         <div className="notice"><Sparkles size={15}/><span>{notice}</span></div>
+        <div className="area-picker"><div className="action-title">EXPLORE HABITATS</div><div className="area-grid">{([{id:'sanctuary',label:'Sanctuary',sub:'Neon city'},{id:'crystal',label:'Crystal',sub:'Mystic garden'},{id:'nebula',label:'Nebula',sub:'Star ridge'}] as {id:HabitatArea;label:string;sub:string}[]).map(a=><button key={a.id} className={`area-button ${area===a.id?'active':''}`} onClick={()=>setArea(a.id)}><b>{a.label}</b><small>{a.sub}</small></button>)}</div></div>
+        <div className="collection-box"><div className="action-title">MY PET COLLECTION · {collection.length}</div>{collection.length ? <div className="collection-list">{collection.map(p=><button key={p.id} className={`collection-item ${fileName===p.name?'active':''}`} onClick={()=>{const u=URL.createObjectURL(p.data);setModelUrl(old=>{if(old)URL.revokeObjectURL(old);return u});setFileName(p.name);setPetName(p.name.replace(/\.(glb|gltf)$/i,'').slice(0,18));setNotice(`${p.name} is now your active companion.`);setWandering(false)}}><PawPrint size={14}/><span>{p.name}</span></button>)}</div> : <small className="collection-empty">Imported pets will appear here on this device.</small>}</div>
         <div className="import-card" onClick={() => inputRef.current?.click()} role="button" tabIndex={0} onKeyDown={e => { if(e.key==='Enter') inputRef.current?.click() }}><div className="import-icon"><Box size={19}/></div><div><b>{modelUrl ? 'Replace your 3D pet' : 'Bring your own character'}</b><small>Import a GLB / GLTF model · saved locally</small></div><Upload size={16}/></div>
       </aside>
     </section>
