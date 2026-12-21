@@ -39,3 +39,5 @@
 .collection-item.active{border-color:#50d8ed;color:#d9faff;background:#10344b}
 .collection-empty{display:block;color:#6f8ca4;font-size:9px;padding:4px 0}
 @media(max-width:480px){.area-button{padding:9px 3px}.area-button b{font-size:8px}.collection-item span{max-width:125px}}
+
+.personality-row{display:flex;align-items:center;gap:7px;margin:11px 0 4px;padding:8px 9px;border:1px solid #203b55;border-radius:8px;background:#0b1b2b}.personality-row>span{font-size:8px;letter-spacing:1px;color:#7898b2;font-weight:700}.personality-row select{min-width:0;border:1px solid #2c506d;border-radius:6px;padding:5px 7px;background:#10283d;color:#bfeaff;font:600 9px 'DM Sans'}.personality-row>b{margin-left:auto;color:#75e8ff;font-size:8px;letter-spacing:.6px;white-space:nowrap}.action-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.action-button{min-width:0}@media(max-width:480px){.personality-row{gap:5px}.personality-row>span{font-size:7px}.personality-row select{font-size:8px;padding:5px}.personality-row>b{font-size:7px}}
