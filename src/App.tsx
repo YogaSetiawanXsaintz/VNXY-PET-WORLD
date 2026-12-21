@@ -1,0 +1,141 @@
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { Canvas, useFrame } from '@react-three/fiber'
+import { ContactShadows, Environment, OrbitControls, Stars, useAnimations, useGLTF } from '@react-three/drei'
+import * as THREE from 'three'
+import { Upload, Heart, Utensils, Gamepad2, Moon, Sparkles, RotateCcw, PawPrint, Zap, Box } from 'lucide-react'
+
+type PetFile = { name: string; data: Blob }
+const DB_NAME = 'vnxy-pet-world'
+function openDB(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1)
+    req.onupgradeneeded = () => req.result.createObjectStore('pet', { keyPath: 'id' })
+    req.onsuccess = () => resolve(req.result)
+    req.onerror = () => reject(req.error)
+  })
+}
+async function savePet(file: File) {
+  const db = await openDB()
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction('pet', 'readwrite')
+    tx.objectStore('pet').put({ id: 'active', name: file.name, data: file } satisfies PetFile & { id: string })
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error)
+  })
+  db.close()
+}
+async function readPet(): Promise<PetFile | null> {
+  const db = await openDB()
+  const result = await new Promise<PetFile | null>((resolve, reject) => {
+    const req = db.transaction('pet', 'readonly').objectStore('pet').get('active')
+    req.onsuccess = () => resolve(req.result ? { name: req.result.name, data: req.result.data } : null)
+    req.onerror = () => reject(req.error)
+  })
+  db.close()
+  return result
+}
+function PetModel({ url, action }: { url: string; action: string }) {
+  const group = useRef<THREE.Group>(null)
+  const gltf = useGLTF(url)
+  const { actions, names } = useAnimations(gltf.animations, group)
+  useEffect(() => {
+    Object.values(actions).forEach(a => a?.fadeOut(0.15))
+    const key = action === 'sleep' ? names.find(n => /sleep|idle/i.test(n)) : action === 'play' ? names.find(n => /run|walk|jump|play/i.test(n)) : names.find(n => /idle|stand/i.test(n))
+    const selected = key ? actions[key] : actions[names[0]]
+    selected?.reset().fadeIn(0.2).play()
+    return () => { selected?.fadeOut(0.15) }
+  }, [actions, names, action])
+  useFrame((_, delta) => {
+    if (group.current) group.current.rotation.y += delta * (action === 'play' ? 0.55 : 0.08)
+  })
+  return <group ref={group}><primitive object={gltf.scene} scale={1.5} position={[0, -0.9, 0]} /></group>
+}
+function DemoPet({ action }: { action: string }) {
+  const ref = useRef<THREE.Group>(null)
+  useFrame((state, delta) => {
+    if (ref.current) {
+      ref.current.position.y = Math.sin(state.clock.elapsedTime * (action === 'sleep' ? 0.7 : 1.8)) * (action === 'sleep' ? 0.025 : 0.09)
+      ref.current.rotation.y += delta * (action === 'play' ? 0.8 : 0.12)
+    }
+  })
+  return <group ref={ref} position={[0, 0.1, 0]}>
+    <mesh castShadow position={[0, 0.25, 0]}><sphereGeometry args={[0.68, 32, 32]} /><meshStandardMaterial color="#4a9fff" metalness={0.35} roughness={0.28} /></mesh>
+    <mesh castShadow position={[0, 0.85, 0.04]}><sphereGeometry args={[0.48, 32, 32]} /><meshStandardMaterial color="#63c7ff" metalness={0.25} roughness={0.25} /></mesh>
+    {[-0.22, 0.22].map(x => <mesh key={x} position={[x, 0.92, 0.43]}><sphereGeometry args={[0.055, 16, 16]} /><meshBasicMaterial color="#07111f" /></mesh>)}
+    {[-0.3, 0.3].map(x => <mesh key={x} position={[x, 1.29, 0]} rotation={[0, 0, x * -0.8]}><coneGeometry args={[0.16, 0.38, 4]} /><meshStandardMaterial color="#8b7bff" emissive="#3928a8" emissiveIntensity={0.5} /></mesh>)}
+    <mesh position={[0, -0.35, 0.08]}><torusGeometry args={[0.72, 0.055, 10, 48]} /><meshStandardMaterial color="#8a5cff" emissive="#5b2bff" emissiveIntensity={1.5} /></mesh>
+  </group>
+}
+function World({ modelUrl, action }: { modelUrl: string | null; action: string }) {
+  return <Canvas shadows camera={{ position: [3.5, 2.7, 5.5], fov: 42 }} dpr={[1, 1.7]}>
+    <color attach="background" args={['#07111f']} />
+    <fog attach="fog" args={['#07111f', 8, 18]} />
+    <ambientLight intensity={0.8} />
+    <directionalLight position={[4, 7, 5]} intensity={2.2} castShadow />
+    <pointLight position={[-3, 2, -2]} color="#367bff" intensity={18} />
+    <pointLight position={[3, 1, 2]} color="#a34dff" intensity={12} />
+    <Stars radius={55} depth={35} count={1800} factor={2} saturation={0.4} fade speed={0.5} />
+    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.85, 0]} receiveShadow><circleGeometry args={[5, 64]} /><meshStandardMaterial color="#0c1d35" metalness={0.65} roughness={0.4} /></mesh>
+    <gridHelper args={[10, 40, '#1679a8', '#102a46']} position={[0, -0.82, 0]} />
+    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.8, 0]}><ringGeometry args={[2.2, 2.23, 96]} /><meshBasicMaterial color="#20d9ff" /></mesh>
+    <Suspense fallback={null}>{modelUrl ? <PetModel url={modelUrl} action={action} /> : <DemoPet action={action} />}<Environment preset="city" /></Suspense>
+    <ContactShadows position={[0, -0.79, 0]} opacity={0.55} scale={8} blur={2.5} far={3} />
+    <OrbitControls makeDefault minDistance={2.5} maxDistance={10} maxPolarAngle={Math.PI / 2.05} />
+  </Canvas>
+}
+export default function App() {
+  const [modelUrl, setModelUrl] = useState<string | null>(null)
+  const [petName, setPetName] = useState('Nova')
+  const [fileName, setFileName] = useState('')
+  const [action, setAction] = useState('idle')
+  const [hunger, setHunger] = useState(72)
+  const [energy, setEnergy] = useState(86)
+  const [happy, setHappy] = useState(91)
+  const [notice, setNotice] = useState('Your cyber pet is waiting for you.')
+  const inputRef = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    let active = true
+    readPet().then(saved => {
+      if (active && saved) {
+        const url = URL.createObjectURL(saved.data)
+        setModelUrl(url); setFileName(saved.name); setPetName(saved.name.replace(/\.(glb|gltf)$/i, '').slice(0, 18))
+        setNotice('Your saved 3D companion is ready.')
+      }
+    }).catch(() => setNotice('Ready to explore. Upload a GLB to add your own pet.'))
+    return () => { active = false }
+  }, [])
+  useEffect(() => () => { if (modelUrl) URL.revokeObjectURL(modelUrl) }, [modelUrl])
+  const actionsList = useMemo(() => [
+    { id: 'feed', label: 'Feed', icon: Utensils, run: () => { setHunger(v => Math.min(100, v + 24)); setHappy(v => Math.min(100, v + 4)); setAction('idle'); setNotice('Yum! Your pet enjoyed the meal.') } },
+    { id: 'play', label: 'Play', icon: Gamepad2, run: () => { setHappy(v => Math.min(100, v + 18)); setEnergy(v => Math.max(0, v - 14)); setAction('play'); setNotice('Play time! Your pet is having fun.') } },
+    { id: 'sleep', label: 'Sleep', icon: Moon, run: () => { setEnergy(v => Math.min(100, v + 25)); setAction('sleep'); setNotice('Rest mode activated. Sweet dreams!') } },
+    { id: 'pet', label: 'Pet', icon: Heart, run: () => { setHappy(v => Math.min(100, v + 12)); setAction('idle'); setNotice('A little affection goes a long way.') } }
+  ], [])
+  async function handleUpload(file?: File) {
+    if (!file) return
+    if (!/\.(glb|gltf)$/i.test(file.name)) { setNotice('Please choose a .glb or .gltf file.'); return }
+    if (file.size > 80 * 1024 * 1024) { setNotice('File is over 80 MB. Choose a lighter model for smoother mobile performance.'); return }
+    try {
+      await savePet(file)
+      setModelUrl(old => { if (old) URL.revokeObjectURL(old); return URL.createObjectURL(file) })
+      setFileName(file.name); setPetName(file.name.replace(/\.(glb|gltf)$/i, '').slice(0, 18)); setNotice('3D pet imported and saved on this device.')
+    } catch { setNotice('Could not save this model. Check available browser storage and try again.') }
+  }
+  return <main className="app-shell">
+    <header className="topbar">
+      <a className="brand" href="#"><span className="brand-mark"><PawPrint size={21}/></span><span>VNXY <b>PET WORLD</b><small>CYBER COMPANION UNIVERSE</small></span></a>
+      <div className="top-actions"><span className="online"><i/> LOCAL WORLD</span><button className="upload-btn" onClick={() => inputRef.current?.click()}><Upload size={16}/> Import 3D Pet</button><input ref={inputRef} type="file" accept=".glb,.gltf,model/gltf-binary,model/gltf+json" hidden onChange={e => handleUpload(e.target.files?.[0])}/></div>
+    </header>
+    <section className="hero"><div><div className="eyebrow"><Sparkles size={14}/> YOUR OWN DIGITAL UNIVERSE</div><h1>Meet your <em>cyber</em><br/>companion.</h1><p>A little world. A new friend. Your 3D character, brought to life.</p></div><div className="hero-chip"><Zap size={16}/><span>WEB 3D ENGINE<br/><b>POWERED BY THREE.JS</b></span></div></section>
+    <section className="workspace">
+      <div className="world-panel"><div className="world-head"><div><span className="section-kicker">PET HABITAT / 001</span><h2>{petName}</h2></div><span className="live-tag"><i/> LIVE</span></div><div className="scene"><World modelUrl={modelUrl} action={action}/><div className="scene-tip"><RotateCcw size={13}/> Drag to rotate · Scroll to zoom</div><div className="scene-label"><span>✦</span> NEON SANCTUARY</div></div><div className="world-foot"><span><span className="pulse"/> WORLD ACTIVE</span><span>{fileName ? fileName : 'DEMO COMPANION'} · {modelUrl ? 'CUSTOM MODEL' : 'STARTER PET'}</span></div></div>
+      <aside className="control-panel"><div className="panel-heading"><div><span className="section-kicker">COMPANION STATUS</span><h2>Care center</h2></div><span className="level">LVL 01</span></div><div className="pet-identity"><div className="avatar"><PawPrint size={25}/></div><div><strong>{petName}</strong><small>{modelUrl ? 'Your imported companion' : 'Little star creature'}</small></div><span className="mood">HAPPY</span></div>
+        <div className="stats">{[{label:'HUNGER',value:hunger,color:'cyan'},{label:'ENERGY',value:energy,color:'purple'},{label:'HAPPINESS',value:happy,color:'pink'}].map(s=><div className="stat" key={s.label}><div><span>{s.label}</span><b>{s.value}%</b></div><div className="track"><i className={s.color} style={{width:s.value+'%'}}/></div></div>)}</div>
+        <div className="action-title">INTERACT WITH YOUR PET</div><div className="action-grid">{actionsList.map(a=><button key={a.id} className={'action-button '+(action===a.id?'selected':'')} onClick={a.run}><a.icon size={18}/><span>{a.label}</span></button>)}</div>
+        <div className="notice"><Sparkles size={15}/><span>{notice}</span></div>
+        <div className="import-card" onClick={() => inputRef.current?.click()} role="button" tabIndex={0} onKeyDown={e => { if(e.key==='Enter') inputRef.current?.click() }}><div className="import-icon"><Box size={19}/></div><div><b>{modelUrl ? 'Replace your 3D pet' : 'Bring your own character'}</b><small>Import a GLB / GLTF model · saved locally</small></div><Upload size={16}/></div>
+      </aside>
+    </section>
+    <footer><span>© 2026 VNXYTECH · PET WORLD</span><span>YOUR MODELS STAY ON THIS DEVICE <i>•</i> NO ACCOUNT REQUIRED</span></footer>
+  </main>
+}
