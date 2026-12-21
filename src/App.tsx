@@ -87,7 +87,7 @@ function PetModel({ url, action, wandering }: { url: string; action: string; wan
     const selected = key ? actions[key] : actions[names[0]]
     selected?.reset().fadeIn(0.2).play()
     return () => { selected?.fadeOut(0.15) }
-  }, [actions, names, action])
+  }, [actions, names, action, wandering])
 
   useFrame((state, delta) => {
     if (!group.current) return
