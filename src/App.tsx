@@ -6,7 +6,7 @@ import { Upload, Heart, Utensils, Gamepad2, Moon, Sparkles, RotateCcw, PawPrint,
 
 type PetFile = { name: string; data: Blob }
 const DB_NAME = 'vnxy-pet-world'
-const APP_VERSION = 'v0.4.0'
+const APP_VERSION = 'v0.5.0'
 type HabitatTheme = 'neon' | 'aurora' | 'sunset'
 type HabitatArea = 'sanctuary' | 'crystal' | 'nebula'
 type SavedPet = PetFile & { id: string }
