@@ -193,6 +193,8 @@ export default function App() {
     if (file.size > 80 * 1024 * 1024) { setNotice('File is over 80 MB. Choose a lighter model for smoother mobile performance.'); return }
     try {
       await savePet(file)
+      const savedId = `${file.name}-${file.lastModified}`
+      setCollection(prev => [...prev.filter(p => p.id !== savedId), { id: savedId, name: file.name, data: file }])
       setModelUrl(old => { if (old) URL.revokeObjectURL(old); return URL.createObjectURL(file) })
       setFileName(file.name); setPetName(file.name.replace(/\.(glb|gltf)$/i, '').slice(0, 18)); setNotice('3D pet imported and saved on this device.')
     } catch { setNotice('Could not save this model. Check available browser storage and try again.') }
