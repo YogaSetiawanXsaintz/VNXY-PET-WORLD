@@ -22,3 +22,20 @@
 .footer-version{display:inline-block;margin-left:8px;padding:3px 6px;border:1px solid #294d68;border-radius:5px;color:#65dfff;font-size:8px;letter-spacing:.7px}
 @media(max-width:850px){.progress-strip{grid-template-columns:1fr 1fr}.habitat-card{grid-column:1/-1}}
 @media(max-width:480px){.top-actions{gap:7px}.version-pill{font-size:8px;padding:5px 6px}.progress-strip{grid-template-columns:1fr;gap:8px;margin-bottom:13px}.habitat-card{grid-column:auto}.progress-card{padding:11px 12px}.progress-icon{width:34px;height:34px;flex-basis:34px}.theme-choice{padding:6px 10px}}
+
+.wander-toggle{width:100%;display:flex;align-items:center;gap:9px;padding:11px 12px;margin-top:12px;border:1px solid #28506b;border-radius:9px;background:#0d2236;color:#9fc2d9;font:600 10px 'DM Sans';cursor:pointer;text-align:left}
+.wander-toggle svg{color:#5bdcff}.wander-toggle i{font-style:normal;margin-left:auto;font-size:8px;letter-spacing:1px;color:#7896ad;border:1px solid #29445d;padding:4px 7px;border-radius:5px}
+.wander-toggle.active{border-color:#46d8bd;background:linear-gradient(100deg,#103b3c,#102b3e);color:#d8fff3;box-shadow:0 0 18px #35d8b322}
+.wander-toggle.active i{color:#75f0cb;border-color:#388d79}
+.area-picker,.collection-box{margin-top:13px;padding-top:1px}
+.area-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.area-button{min-width:0;padding:9px 5px;border:1px solid #253e58;border-radius:8px;background:#0c1c2d;color:#8ba9c0;cursor:pointer;text-align:center}
+.area-button b{display:block;font:600 9px 'Space Grotesk'}
+.area-button small{display:block;font-size:7px;color:#6f8da7;margin-top:4px}
+.area-button.active{border-color:#4ccfea;background:#10324a;color:#d9f8ff;box-shadow:0 0 14px #27bde522}
+.collection-list{display:flex;flex-wrap:wrap;gap:6px}
+.collection-item{max-width:100%;display:flex;align-items:center;gap:6px;padding:7px 9px;border:1px solid #2a455f;border-radius:7px;background:#0d2033;color:#9ab8ce;font:500 9px 'DM Sans';cursor:pointer}
+.collection-item span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:155px}
+.collection-item.active{border-color:#50d8ed;color:#d9faff;background:#10344b}
+.collection-empty{display:block;color:#6f8ca4;font-size:9px;padding:4px 0}
+@media(max-width:480px){.area-button{padding:9px 3px}.area-button b{font-size:8px}.collection-item span{max-width:125px}}
